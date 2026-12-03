@@ -283,7 +283,7 @@ internal fun FinanceApp(
                                             }
                                         }
                                         when (page) {
-                                            0 -> OverviewScreen(state, onMovements = { navigateTo(1) })
+                                            0 -> AccountOverviewScreen(state, onMovements = { navigateTo(1) })
                                             1 -> MovementsScreen(
                                                 state, model, selectedMovementIds,
                                                 onSelectionChange = { selectedMovementIds = it },

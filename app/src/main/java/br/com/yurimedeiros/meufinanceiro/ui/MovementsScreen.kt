@@ -507,6 +507,7 @@ internal fun BatchCategoryDialog(
 }
 
 private val CategoryOptions = listOf(
+    br.com.yurimedeiros.meufinanceiro.planning.SalaryCategory,
     "Moradia", "Alimentação", "Transporte", "Saúde", "Pessoal e lazer",
     "Educação", "Presentes e doações", "Tarifas e impostos",
 )

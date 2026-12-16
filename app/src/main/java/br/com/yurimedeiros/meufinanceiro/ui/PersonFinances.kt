@@ -56,7 +56,7 @@ internal fun PersonFinances(personId: Long, state: FinanceUiState, model: Financ
                 Text(d.title)
                 Text("${d.due} · ${if (d.direction == DebtDirection.RECEIVE) "A receber" else "A pagar"} ${ledgerMoney(d.remaining)}")
                 if (d.paidCents > 0 || d.creditedCents > 0) Text("Pagamentos ${ledgerMoney(d.paidCents)} · estornos ${ledgerMoney(d.creditedCents)}", style = MaterialTheme.typography.bodySmall)
-                if (d.purchaseId == null && d.remaining > 0) TextButton(onClick = { postpone = d; newDue = d.due.toString(); reason = "" }) { Text("Alterar vencimento") }
+                if (d.remaining > 0) TextButton(onClick = { postpone = d; newDue = d.due.toString(); reason = "" }) { Text("Alterar vencimento") }
             }
             if (shown.size > limit) TextButton(onClick = { limit += 30 }) { Text("Ver mais") }
             if (tab == 1) {

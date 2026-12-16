@@ -9,6 +9,10 @@ import kotlin.math.abs
 internal class LedgerRepository(private val db: FinanceDatabase) {
     fun snapshot(): LedgerSnapshot = FinanceLedger.replay(db.financialEvents().all().map { LedgerCodec.decode(it.payload) })
 
+    fun reconcileInstallments() {
+        AutomaticInstallments.links(snapshot(), MovementRepository(db).all()).forEach { append(it) }
+    }
+
     fun append(action: LedgerAction) = db.runInTransaction {
         val snapshot = snapshot()
         val people = db.people().all().map { it.id }.toSet()
@@ -34,7 +38,8 @@ internal class LedgerRepository(private val db: FinanceDatabase) {
             is LedgerAction.ResolveConflict -> require(movements.getValue(action.movementId).status == "CONFLICT")
             is LedgerAction.ForecastMatch -> {
                 val m = movement(action.movementId)
-                require(m.row.kind == DocumentKind.NUBANK_ACCOUNT && m.row.cents < 0 && !PaymentMatching.isPayment(m.row))
+                val expense = snapshot.planning.expenses.single { it.id == action.expenseId }
+                require(m.row.kind == DocumentKind.NUBANK_ACCOUNT && (if (expense.income) m.row.cents > 0 else m.row.cents < 0) && !PaymentMatching.isPayment(m.row))
             }
             is LedgerAction.Purchase -> {
                 action.plan.shares.keys.forEach(::person)
@@ -64,8 +69,8 @@ internal class LedgerRepository(private val db: FinanceDatabase) {
                 require(account.row.kind == DocumentKind.NUBANK_ACCOUNT && card.row.kind == DocumentKind.NUBANK_CARD)
                 require(PaymentMatching.isPayment(account.row) && PaymentMatching.isPayment(card.row))
                 require(account.row.cents < 0 && card.row.cents < 0 && account.row.cents == card.row.cents)
-                require(card.row.statement == action.reference)
-                require(account.pairedMovementId == 0L && card.pairedMovementId == 0L) { "Pagamento já conciliado." }
+                require(action.reference.dayOfMonth == 1 || card.row.statement == action.reference)
+                require((account.pairedMovementId == 0L && card.pairedMovementId == 0L) || (account.pairedMovementId == card.id && card.pairedMovementId == account.id)) { "Pagamento já conciliado com outra origem." }
             }
             is LedgerAction.Postpone -> Unit
         }

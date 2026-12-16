@@ -100,6 +100,11 @@ class FinancialImportTest {
         assertTrue(ImportComparison.compare(incoming, incoming).all { it.disposition == ImportDisposition.ALREADY_PRESENT })
     }
 
+    @Test fun referenceDayChangesWithinSameMonthDoNotDuplicateInvoiceRows() {
+        val row = ImportedRow(DocumentKind.NUBANK_CARD, LocalDate.of(2026, 10, 1), "Loja", 1000, statement = LocalDate.of(2026, 10, 8))
+        assertEquals(ImportDisposition.ALREADY_PRESENT, ImportComparison.compare(listOf(row.copy(statement = LocalDate.of(2026, 10, 1))), listOf(row)).single().disposition)
+    }
+
     @Test fun installmentsOnDifferentStatementsAreNotMerged() {
         val october = row(kind = DocumentKind.NUBANK_CARD).copy(description = "Loja - Parcela 1/3")
         val november = october.copy(statement = LocalDate.of(2026, 11, 8), description = "Loja - Parcela 2/3")

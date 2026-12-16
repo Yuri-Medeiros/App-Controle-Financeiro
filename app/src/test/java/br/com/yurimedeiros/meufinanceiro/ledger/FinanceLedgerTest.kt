@@ -79,9 +79,11 @@ class FinanceLedgerTest {
         assertEquals(due.plusDays(10), s.debts.single().due)
         assertEquals(due, (s.actions.first() as LedgerAction.Debt).due)
     }
-    @Test fun cannotPostponeCardInstallment() {
+    @Test fun canPostponePersonalReceiptWithoutChangingBankInvoice() {
         val s = FinanceLedger.replay(listOf(purchase()))
-        rejects { FinanceLedger.apply(s, LedgerAction.Postpone("p:1:1", due.plusDays(2), "Mudar")) }
+        val updated = FinanceLedger.apply(s, LedgerAction.Postpone("p:1:1", due.plusDays(2), "Mudar"))
+        assertEquals(s.purchases, updated.purchases)
+        assertEquals(due.plusDays(2), updated.debts.single { it.id == "p:1:1" }.due)
     }
     @Test fun sharesMustCloseEveryInstallment() {
         val p = purchase().plan

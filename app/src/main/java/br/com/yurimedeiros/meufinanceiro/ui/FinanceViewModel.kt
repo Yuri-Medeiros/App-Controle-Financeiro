@@ -109,9 +109,7 @@ internal class FinanceViewModel(application: Application) : AndroidViewModel(app
                     session?.let {
                         check(attempt == generation)
                         val repo = LedgerRepository(it.database)
-                        val ledger = repo.snapshot()
-                        val additions = br.com.yurimedeiros.meufinanceiro.planning.PlanningRules.pendingReserve(ledger.planning, LocalDate.now())
-                        if (additions.isNotEmpty()) repo.append(LedgerAction.Planning(ledger.planning.copy(reserves = ledger.planning.reserves + additions)))
+                        repo.reconcileInstallments()
                         Triple(MovementRepository(it.database).all(), PeopleRepository(it.database).all(), repo.snapshot())
                     } ?: Triple(emptyList<ReviewMovement>(), emptyList<Person>(), LedgerSnapshot())
                 } }
@@ -153,6 +151,12 @@ internal class FinanceViewModel(application: Application) : AndroidViewModel(app
                         }
                     }
                 }
+                if (reviews.isEmpty()) withContext(Dispatchers.IO) { synchronized(databaseGuard) {
+                    check(attempt == generation)
+                    val repo = LedgerRepository(checkNotNull(session).database)
+                    repo.append(LedgerAction.Planning(repo.snapshot().planning.copy(lastImportAt = System.currentTimeMillis())))
+                } }
+
 
             } catch (error: CancellationException) { cancelled = true; throw error }
             catch (_: Exception) {

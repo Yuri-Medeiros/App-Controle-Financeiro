@@ -100,6 +100,7 @@ internal object FinanceLedger {
             is LedgerAction.ForecastMatch -> {
                 require(a.movementId > 0 && a.movementId !in s.usedMovementIds)
                 val e = planning.expenses.single { it.id == a.expenseId }
+                require(a.nominal.toString() !in e.cancelledDates)
                 require(PlanningRules.occurrences(e, a.nominal).any { it.nominal == a.nominal })
                 require(s.actions.filterIsInstance<LedgerAction.ForecastMatch>().none { it.expenseId == a.expenseId && it.nominal == a.nominal })
             }
@@ -208,7 +209,7 @@ internal object FinanceLedger {
             }
             is LedgerAction.Postpone -> {
                 val d = debts.single { it.id == a.debtId }
-                require(d.purchaseId == null && d.remaining > 0 && a.reason.isNotBlank()) { "Só dívidas fora do cartão podem ser prorrogadas; informe o motivo." }
+                require(d.remaining > 0 && a.reason.isNotBlank()) { "Informe o motivo da alteração do recebimento." }
                 debts = debts.map { if (it.id == d.id) it.copy(due = a.due) else it }
             }
             is LedgerAction.InvoicePaid -> {

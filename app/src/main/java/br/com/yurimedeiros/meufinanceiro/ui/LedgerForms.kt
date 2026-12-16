@@ -57,166 +57,54 @@ internal fun LedgerDialog(
 
 @Composable
 internal fun PurchaseDialog(movement: ReviewMovement, state: FinanceUiState, model: FinanceViewModel, close: () -> Unit) {
-    val parsed = remember(movement.id) { Regex("(\\d{1,3})\\s*/\\s*(\\d{1,3})").find(movement.row.description) }
-    var mode by remember { mutableIntStateOf(0) }
-    var count by remember { mutableStateOf(parsed?.groupValues?.get(2) ?: "1") }
-    var current by remember { mutableStateOf(parsed?.groupValues?.get(1) ?: "1") }
+    val schedule = remember(movement.id) { runCatching { ImportedInstallments.schedule(movement.row.description) }.getOrNull() }
     var title by remember { mutableStateOf(movement.friendlyName.ifBlank { movement.row.description }) }
-    var category by remember { mutableStateOf(movement.category) }
-    var firstDue by remember { mutableStateOf((movement.row.statement ?: movement.row.date).minusMonths((current.toLongOrNull() ?: 1) - 1).toString()) }
-    var familyStart by remember { mutableStateOf(state.ledger.purchases.lastOrNull { it.familyStart != null }?.familyStart?.toString().orEmpty()) }
     var participants by remember { mutableStateOf(listOf(0L)) }
     var split by remember { mutableIntStateOf(0) }
     val values = remember { mutableStateMapOf<Long, String>() }
-    var futureDatesConfirmed by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf<PurchasePlan?>(null) }
-    var chosenLink by remember { mutableStateOf<Pair<PurchasePlan, SchedulePart>?>(null) }
-    val linkAmounts = remember { mutableStateMapOf<Long, String>() }
-    var linkDue by remember { mutableStateOf("") }
-    var localError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     val id = remember { UUID.randomUUID().toString() }
-    val invalidInputs = remember { mutableStateMapOf<String, Boolean>() }
-    fun prepare() {
+    val options = ImportedInstallments.options(state.ledger, movement, state.movements)
+    LedgerDialog("Dividir compra", state, close, confirmLabel = "Salvar divisão", confirm = {
         try {
-            val n = count.toInt(); val number = current.toInt()
-            require(n in 1..120 && number in 1..n) { "Revise o número da parcela e a quantidade (até 120)." }
-            require(category.isNotBlank() && title.isNotBlank()) { "Informe categoria e descrição." }
-            val date = LocalDate.parse(firstDue)
-            val cutoff = if (participants.any { it > 0 }) LocalDate.parse(familyStart) else null
-            val shares = when (split) {
+            require(schedule != null) { "Numeração de parcelas inválida na origem." }
+            require(options.isEmpty()) { "Há uma parcela prevista: confira os vínculos abaixo antes de cadastrar outra compra." }
+            require(title.isNotBlank() && participants.isNotEmpty())
+            val amounts = when (split) {
                 0 -> PurchaseSplit.equally(movement.row.cents, participants.size)
                 1 -> PurchaseSplit.byPercentages(movement.row.cents, participants.map { BigDecimal(values[it].orEmpty().replace(',', '.')) })
-                else -> participants.map { FinanceLedger.money(values[it].orEmpty()) }.also { require(it.sum() == movement.row.cents) { "Os valores precisam somar a parcela importada." } }
+                else -> participants.map { FinanceLedger.money(values[it].orEmpty()) }.also { require(it.fold(0L, Math::addExact) == movement.row.cents) }
             }
-            draft = PurchasePlan(id, title.trim(), category.trim(), (1..n).map {
-                SchedulePart(it, BankCalendar.propose(date.plusMonths(it - 1L)), movement.row.cents, if (it == number) movement.id else 0)
-            }, participants.mapIndexed { i, person -> person to List(n) { shares[i] } }.toMap(),
-                if (cutoff == null) emptySet() else (1..n).filter { date.plusMonths(it - 1L) >= cutoff }.toSet(), cutoff)
-            invalidInputs.clear()
-            futureDatesConfirmed = false
-            localError = null
-        } catch (_: Exception) { localError = "Revise quantidade, datas, categoria e divisão. Percentuais somam 100; valores somam a parcela." }
-    }
-    LedgerDialog("Responsáveis e parcelas", state, close,
-        confirmLabel = if (draft == null) "Revisar valores" else "Salvar compra",
-        confirm = if (mode == 0) ({ if (draft == null) prepare() else {
-            try { require(invalidInputs.values.none { it }) { "Corrija os campos inválidos da prévia." }; require(futureDatesConfirmed || draft!!.parts.all { BankCalendar.adjust(it.due) != null }) { "Confirme as datas dos anos ainda não validados." }; require(draft!!.parts.all { it.due.dayOfWeek !in setOf(java.time.DayOfWeek.SATURDAY, java.time.DayOfWeek.SUNDAY) && BankCalendar.adjust(it.due)?.let { adjusted -> adjusted == it.due } != false }) { "Revise vencimentos em fins de semana ou feriados conhecidos." }; FinanceLedger.apply(state.ledger, LedgerAction.Purchase(draft!!)); model.saveLedger(LedgerAction.Purchase(draft!!), close) }
-            catch (e: Exception) { localError = e.message ?: "Revise a divisão de cada parcela." }
-        } }) else null,
-    ) {
-        if (draft == null) {
-            PillTabs(listOf("Nova compra", "Vincular parcela"), mode) { mode = it }
-            if (mode == 1) {
-                Text("Selecione a parcela já prevista. Nada será recriado.", style = MaterialTheme.typography.bodySmall)
-                val options = state.ledger.purchases.flatMap { p -> p.parts.filter { it.movementId == 0L }.map { p to it } }
-                if (options.isEmpty()) Text("Nenhuma parcela prevista para vincular.")
-                options.forEach { (p, part) -> OutlinedButton(onClick = {
-                    chosenLink = p to part; linkDue = part.due.toString(); linkAmounts.clear()
-                    val people = p.shares.keys.toList()
-                    val suggested = PurchaseSplit.proportionally(movement.row.cents, people.map { p.shares.getValue(it)[part.number - 1] })
-                    people.forEachIndexed { i, person -> linkAmounts[person] = editMoney(suggested[i]) }
-                }, enabled = !state.syncing) {
-                    Text("${p.title} · ${part.number}/${p.parts.size} · previsto ${ledgerMoney(part.cents)}")
-                } }
-                chosenLink?.let { (p, part) ->
-                    Text("Importado ${ledgerMoney(movement.row.cents)} · confirme diferenças e divisão.")
-                    LedgerField("Vencimento", linkDue) { linkDue = it }
-                    p.shares.keys.forEach { person -> LedgerField(personLabel(state, person), linkAmounts[person].orEmpty()) { linkAmounts[person] = it } }
-                    Button(onClick = {
-                        try {
-                            val amounts = p.shares.keys.associateWith { FinanceLedger.money(linkAmounts[it].orEmpty()) }
-                            val due = LocalDate.parse(linkDue)
-                            val unchanged = movement.row.cents == part.cents && due == part.due && amounts.all { (person, cents) -> p.shares.getValue(person)[part.number - 1] == cents }
-                            val action = if (unchanged) LedgerAction.Link(p.id, part.number, movement.id) else LedgerAction.AdjustLink(p.id, part.number, movement.id, movement.row.cents, due, amounts)
-                            model.saveLedger(action, close)
-                        } catch (_: Exception) { localError = "Revise os valores e o vencimento da parcela." }
-                    }, enabled = !state.syncing) { Text("Confirmar vínculo") }
-                }
-            } else {
-                if (state.ledger.purchases.any { p -> p.parts.any { it.movementId == 0L && it.cents == movement.row.cents } }) Text("Há parcelas previstas com este valor. Confira Vincular parcela antes de criar outra compra.", style = MaterialTheme.typography.bodySmall)
-                LedgerField("Descrição", title) { title = it }
-                CategoryDropdown(category, { category = it }, !state.syncing)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(current, { current = it }, label = { Text("Parcela atual") }, modifier = Modifier.weight(1f), shape = FinanceInputShape)
-                    OutlinedTextField(count, { count = it }, label = { Text("Total") }, modifier = Modifier.weight(1f), shape = FinanceInputShape)
-                }
-                LedgerField("Primeiro vencimento nominal AAAA-MM-DD", firstDue) { firstDue = it }
-                Text("Dias úteis são ajustados pelo calendário validado. Confirme os vencimentos na prévia, especialmente os anos ainda não validados.", style = MaterialTheme.typography.bodySmall)
-                LedgerChoice("Adicionar responsável", "Escolher", (listOf(0L) + state.people.map { it.id }).filter { it !in participants }.map { person ->
-                    personLabel(state, person) to { participants = participants + person }
-                })
-                participants.forEach { person -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(personLabel(state, person)); TextButton(onClick = { if (participants.size > 1) participants = participants - person }) { Text("Remover") }
-                } }
-                if (participants.any { it > 0 }) {
-                    LedgerField("Conciliar familiares desde AAAA-MM-DD", familyStart) { familyStart = it }
-                    Text("Compras anteriores ficam como histórico a conciliar. A data não presume recebimentos nem quitação; revise as parcelas em aberto na prévia.", style = MaterialTheme.typography.bodySmall)
-                }
-                LedgerChoice("Divisão", listOf("Igual", "Percentuais", "Valores por parcela")[split], listOf("Igual", "Percentuais", "Valores por parcela").mapIndexed { i, label -> label to { split = i } })
-                if (split != 0) participants.forEach { person -> LedgerField("${personLabel(state, person)} ${if (split == 1) "%" else "R$"}", values[person].orEmpty()) { values[person] = it } }
-                Text("Parcela importada: ${ledgerMoney(movement.row.cents)}", style = MaterialTheme.typography.bodySmall)
+            val parts = InvoiceSchedule.parts(movement.row, schedule.number, schedule.count, movement.id, state.ledger.planning.invoiceDates)
+            val plan = PurchasePlan(id, title.trim(), "Sem categoria", parts,
+                participants.mapIndexed { i, person -> person to List(schedule.count) { amounts[i] } }.toMap(),
+                (schedule.number..schedule.count).toSet(), parts[schedule.number - 1].due)
+            model.saveLedger(LedgerAction.Purchase(plan), close)
+        } catch (e: Exception) { error = e.message ?: "Revise a divisão. Percentuais somam 100; valores somam a parcela." }
+    }) {
+        LedgerField("Descrição", title) { title = it }
+        Text("${ledgerMoney(movement.row.cents)} · parcela ${schedule?.number ?: "?"}/${schedule?.count ?: "?"}")
+        Text("As próximas parcelas repetem esta divisão. Parcelas anteriores não geram novas dívidas. A fatura inteira continua sua obrigação com o banco.", style = MaterialTheme.typography.bodySmall)
+        LedgerChoice("Adicionar pessoa", "Escolher", (listOf(0L) + state.people.map { it.id }).filter { it !in participants }.map { person -> personLabel(state, person) to { participants = participants + person } })
+        participants.forEach { person -> Row {
+            Text(personLabel(state, person), Modifier.weight(1f))
+            TextButton(onClick = { if (participants.size > 1) participants = participants - person }) { Text("Remover") }
+        } }
+        Text("Cadastre outras pessoas na aba Pessoas.", style = MaterialTheme.typography.bodySmall)
+        LedgerChoice("Divisão", listOf("Igual", "Percentuais", "Valores")[split], listOf("Igual", "Percentuais", "Valores").mapIndexed { i, label -> label to { split = i } })
+        if (split != 0) participants.forEach { person -> LedgerField("${personLabel(state, person)} ${if (split == 1) "%" else "R$"}", values[person].orEmpty()) { values[person] = it } }
+        options.forEach { (plan, part) ->
+            Text("Parcela prevista: ${plan.title} · ${part.number}/${plan.parts.size} · ${ledgerMoney(part.cents)}")
+            if (part.cents == movement.row.cents) OutlinedButton(onClick = { model.saveLedger(LedgerAction.Link(plan.id, part.number, movement.id), close) }, enabled = !state.syncing) { Text("Confirmar vínculo com esta parcela") }
+            else {
+                val ids = plan.shares.keys.toList()
+                val divided = PurchaseSplit.proportionally(movement.row.cents, ids.map { plan.shares.getValue(it)[part.number - 1] })
+                Text("Valor importado diferente. Confira a nova divisão proporcional:", color = MaterialTheme.colorScheme.error)
+                ids.forEachIndexed { i, person -> Text("${personLabel(state, person)} · ${ledgerMoney(divided[i])}") }
+                OutlinedButton(onClick = { model.saveLedger(InvoiceSchedule.linkAction(state.ledger, plan.id, part.number, movement, ids.mapIndexed { i, person -> person to divided[i] }.toMap()), close) }, enabled = !state.syncing) { Text("Confirmar novo valor e vínculo") }
             }
-        } else {
-            val p = draft!!
-            Text("Prévia · ${p.title}")
-            Text("A fatura integral continua sua obrigação. Confirme o saldo em aberto de cada responsável; pagamentos anteriores à conciliação não serão inventados.", style = MaterialTheme.typography.bodySmall)
-            val unknownYears = p.parts.filter { BankCalendar.adjust(it.due) == null }.map { it.due.year }.distinct()
-            if (unknownYears.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Confirmo os vencimentos de ${unknownYears.joinToString()}; calendário ainda não validado.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                Checkbox(futureDatesConfirmed, { futureDatesConfirmed = it })
-            }
-            p.parts.forEachIndexed { i, part ->
-                Text("Parcela ${part.number}/${p.parts.size} · ${ledgerMoney(part.cents)}")
-                if (p.shares.keys.any { it > 0 }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (part.number in p.familyOpening) "Gerar valor a receber" else "Histórico a conciliar", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    Switch(part.number in p.familyOpening, { open ->
-                        if (!open) p.shares.keys.forEach { invalidInputs.remove("opening:$i:$it") }
-                        draft = draft!!.copy(
-                            familyOpening = if (open) draft!!.familyOpening + part.number else draft!!.familyOpening - part.number,
-                            openingBalances = if (open) draft!!.openingBalances else draft!!.openingBalances.filterKeys { !it.startsWith("${part.number}:") },
-                        )
-                    })
-                }
-                var dueText by remember(i) { mutableStateOf(part.due.toString()) }
-                LedgerField("Vencimento", dueText) { text ->
-                    dueText = text
-                    val date = runCatching { LocalDate.parse(text) }.getOrNull()
-                    invalidInputs["due:$i"] = date == null
-                    if (date != null) draft = draft!!.copy(parts = draft!!.parts.mapIndexed { j, value -> if (j == i) value.copy(due = date) else value })
-                }
-                var totalText by remember(i) { mutableStateOf(editMoney(part.cents)) }
-                LedgerField("Valor da parcela R$", totalText) { text ->
-                    totalText = text
-                    val cents = runCatching { FinanceLedger.money(text) }.getOrNull()
-                    invalidInputs["total:$i"] = cents == null || cents <= 0
-                    if (cents != null) draft = draft!!.copy(parts = draft!!.parts.mapIndexed { j, value -> if (j == i) value.copy(cents = cents) else value })
-                }
-                p.shares.forEach { (person, amounts) ->
-                    if (person > 0 && part.number in p.familyOpening) {
-                        val openingKey = "${part.number}:$person"
-                        var opening by remember(i, person, "opening", amounts[i]) { mutableStateOf(editMoney(p.openingBalances[openingKey] ?: amounts[i])) }
-                        LedgerField("${personLabel(state, person)} · saldo em aberto confirmado R$", opening) { text ->
-                            opening = text
-                            val cents = runCatching { FinanceLedger.money(text) }.getOrNull()
-                            invalidInputs["opening:$i:$person"] = cents == null
-                            if (cents != null) draft = draft!!.copy(openingBalances = draft!!.openingBalances + (openingKey to cents))
-                        }
-                    }
-                    var amount by remember(i, person) { mutableStateOf(editMoney(amounts[i])) }
-                    LedgerField(personLabel(state, person), amount) { text ->
-                        amount = text
-                        val parsedAmount = runCatching { FinanceLedger.money(text) }.getOrNull()
-                        invalidInputs["share:$i:$person"] = parsedAmount == null
-                        if (parsedAmount != null) invalidInputs.remove("opening:$i:$person")
-                        parsedAmount?.let { cents ->
-                            draft = draft!!.copy(shares = draft!!.shares.toMutableMap().apply { this[person] = getValue(person).mapIndexed { j, value -> if (j == i) cents else value } })
-                        }
-                    }
-                }
-            }
-            TextButton(onClick = { draft = null }) { Text("Voltar à divisão") }
         }
-        localError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -225,8 +113,13 @@ internal fun PaymentDialog(personId: Long, direction: DebtDirection, state: Fina
     var movementId by remember { mutableLongStateOf(initialMovement) }
     val allocations = remember { mutableStateMapOf<String, String>() }
     val debts = state.ledger.debts.filter { it.personId == personId && it.direction == direction && it.remaining > 0 }.sortedBy { it.due }
-    val sources = state.movements.filter { it.row.kind == DocumentKind.NUBANK_ACCOUNT && it.id !in state.ledger.usedMovementIds && it.status != "CONFLICT" && !PaymentMatching.isPayment(it.row) && if (direction == DebtDirection.RECEIVE) it.row.cents > 0 else it.row.cents < 0 }
+    val sources = state.movements.filter { it.row.kind == DocumentKind.NUBANK_ACCOUNT && it.id !in state.ledger.usedMovementIds && it.status !in setOf("CONFLICT", "IGNORED") && !PaymentMatching.isPayment(it.row) && if (direction == DebtDirection.RECEIVE) it.row.cents > 0 else it.row.cents < 0 }
     val source = sources.firstOrNull { it.id == movementId }
+    LaunchedEffect(movementId) {
+        allocations.clear()
+        var remaining = source?.row?.cents?.let(::abs) ?: 0L
+        debts.forEach { d -> val amount = minOf(remaining, d.remaining); if (amount > 0) allocations[d.id] = editMoney(amount); remaining -= amount }
+    }
     var localError by remember { mutableStateOf<String?>(null) }
     LedgerDialog(if (direction == DebtDirection.RECEIVE) "Registrar recebimento" else "Registrar pagamento", state, close, confirm = {
         try {
@@ -238,7 +131,7 @@ internal fun PaymentDialog(personId: Long, direction: DebtDirection, state: Fina
     }) {
         Text(personLabel(state, personId))
         LedgerChoice("Transferência", source?.let { "${it.row.date} · ${ledgerMoney(abs(it.row.cents))}" } ?: "Escolher", sources.map { m -> "${m.row.date} · ${ledgerMoney(abs(m.row.cents))} · ${m.friendlyName.ifBlank { m.row.description }}" to { movementId = m.id } })
-        Text("Distribua o valor entre as dívidas. Receber e pagar são controles separados.", style = MaterialTheme.typography.bodySmall)
+        Text("Sugestão: dívidas mais antigas primeiro. Confira e ajuste antes de confirmar. Receber e pagar são controles separados.", style = MaterialTheme.typography.bodySmall)
         if (debts.isEmpty()) Text("Nenhuma dívida em aberto nesta direção.")
         debts.forEach { d -> LedgerField("${d.title} · aberto ${ledgerMoney(d.remaining)}", allocations[d.id].orEmpty()) { allocations[d.id] = it } }
         localError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -351,14 +244,18 @@ internal fun MovementFinanceDialog(movement: ReviewMovement, state: FinanceUiSta
                     Button(onClick = { step = "payment" }, enabled = person > 0) { Text(if (row.cents > 0) "Abater dívidas a receber" else "Abater valores que devo") }
                 }
             }
-            if (movement.status == "PAYMENT_PENDING") {
+            if (PaymentMatching.isPayment(row) && movement.id !in state.ledger.usedMovementIds) {
                 Text("Escolha a contrapartida de mesma quantia. Datas diferentes exigem esta confirmação manual.", style = MaterialTheme.typography.bodySmall)
-                val candidates = state.movements.filter { it.id != movement.id && it.status == "PAYMENT_PENDING" && it.row.kind != row.kind && it.row.cents == row.cents && PaymentMatching.isPayment(it.row) }
+                var reference by remember(movement.id) { mutableStateOf(java.time.YearMonth.from(row.date)) }
+                val references = (state.movements.mapNotNull { it.row.statement?.let(java.time.YearMonth::from) } + reference).distinct().sorted()
+                LedgerChoice("Fatura que este pagamento quita", reference.toString(), references.map { month -> month.toString() to { reference = month } })
+                Text("A referência do arquivo pode ser diferente da fatura paga. Confira o mês antes de confirmar.")
+                val candidates = state.movements.filter { it.id != movement.id && it.id !in state.ledger.usedMovementIds && it.status in setOf("PAYMENT_PENDING", "PAYMENT") && it.row.kind != row.kind && it.row.cents == row.cents && PaymentMatching.isPayment(it.row) && (it.pairedMovementId == 0L || it.pairedMovementId == movement.id) }
                 if (candidates.isEmpty()) Text("Sem contrapartida disponível no extrato.")
                 candidates.forEach { other -> Button(onClick = {
                     val account = if (row.kind == DocumentKind.NUBANK_ACCOUNT) movement else other
                     val card = if (row.kind == DocumentKind.NUBANK_CARD) movement else other
-                    card.row.statement?.let { model.saveLedger(LedgerAction.InvoicePaid(it, account.id, card.id), close) }
+                    model.saveLedger(LedgerAction.InvoicePaid(reference.atDay(1), account.id, card.id), close)
                 }, enabled = !state.syncing) { Text("Conciliar com ${other.row.date} · ${ledgerMoney(abs(other.row.cents))}") } }
             }
         }

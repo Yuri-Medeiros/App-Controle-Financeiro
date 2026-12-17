@@ -1,4 +1,4 @@
-# Planejamento mensal — versão de teste 0.32.0
+# Planejamento mensal — versão de teste 0.32.1
 
 ## Escopo
 Conta e cartão Nubank; mês calendário; seis meses incluindo o atual. Sem Flash, outros bancos ou categorias nesta interface. Dados históricos de outras áreas são preservados. As PRs #11/#12 não são integradas: foram reaproveitados da #11 apenas identificação/vínculo de parcelas e calendário de vencimentos. O painel da #12 foi analisado, mas usa ciclo salarial e não atende ao planejamento mensal aprovado.
@@ -22,3 +22,6 @@ As previsões manuais são entradas/saídas bancárias avulsas ou mensais, não 
 Testes JVM e compilação não comprovam autorização Google, instalação, usabilidade ou execução no Android. O saldo depende de extratos completos; a data da sincronização não garante a cobertura deles. A projeção pressupõe recebimentos previstos, não garantia de pagamento. Calendário reutilizado: regras bancárias, SP e Ribeirão Preto; fechamentos excepcionais não publicados não são inferidos.
 
 Diferenças de fatura e pagamentos bancários sem conciliação geram aviso e impedem apresentar o saldo projetado como confiável. Resolver na área de detalhes antes de usar o disponível.
+
+## Interface
+Informativos do resumo e do planejamento ficam em ícones (i). Datas editáveis aparecem em dd/mm/aaaa e oferecem seletor de calendário. O botão Atualizar fica com texto no cabeçalho da aba Extrato; a busca no Gmail é iniciada pelo usuário.

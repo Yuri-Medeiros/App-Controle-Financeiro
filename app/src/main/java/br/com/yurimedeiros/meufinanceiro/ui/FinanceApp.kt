@@ -272,8 +272,9 @@ internal fun FinanceApp(
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(section.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                             if (page == 1) {
-                                                IconButton(onClick = onRefresh, enabled = !state.syncing && state.statements.isEmpty()) {
-                                                    Icon(RefreshIcon, contentDescription = "Atualizar pelo Gmail")
+                                                TextButton(onClick = onRefresh, enabled = !state.syncing && state.statements.isEmpty()) {
+                                                    Icon(RefreshIcon, contentDescription = null)
+                                                    Text("Atualizar")
                                                 }
                                             } else if (page == 0) {
                                                 IconButton(onClick = { settings = true }) {

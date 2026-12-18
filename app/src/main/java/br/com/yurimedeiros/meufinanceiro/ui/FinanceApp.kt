@@ -91,7 +91,6 @@ private val SettingsIcon = symbol("Configurações", "M3,6H14V4H18V6H21V8H18V10H
 private val Sections = listOf(
     Section("Resumo", "Resumo", "Seu dinheiro, com clareza.", HomeIcon),
     Section("Extrato", "Extrato", "Contas, faturas e parcelas em um só lugar.", ListIcon),
-    Section("Pessoas", "Pessoas", "Mais clareza nas contas compartilhadas.", PeopleIcon),
     Section("Planejamento", "Planejamento", "Espaço para seus planos e prioridades.", PlanIcon),
 )
 
@@ -283,11 +282,9 @@ internal fun FinanceApp(
                                             }
                                         }
                                         when (page) {
-                                            0 -> MonthlyOverviewScreen(state, onMovements = { navigateTo(1) }, onPlanning = { navigateTo(3) })
+                                            0 -> MonthlyOverviewScreen(state, onMovements = { navigateTo(1) }, onPlanning = { navigateTo(2) })
                                             1 -> MonthlyMovementsScreen(state, model)
-                                            2 -> PeopleScreen(state, model)
-                                            3 -> MonthlyPlanningScreen(state, model)
-                                            4 -> AssetsScreen(state, model)
+                                            2 -> MonthlyPlanningScreen(state, model)
                                         }
                                     }
                                     Spacer(Modifier.height(8.dp))

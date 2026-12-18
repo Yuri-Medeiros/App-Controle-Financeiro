@@ -99,13 +99,15 @@ internal fun MonthlyOverviewScreen(state: FinanceUiState, onMovements: () -> Uni
 @Composable
 internal fun MonthlyMovementsScreen(state: FinanceUiState, model: FinanceViewModel) {
     var month by remember { mutableStateOf(YearMonth.now()) }
-    var card by remember { mutableStateOf(false) }
+    var mode by remember { mutableIntStateOf(0) }
+    val card = mode == 1
     var selected by remember { mutableStateOf<ReviewMovement?>(null) }
     val rows = state.movements.filter { it.row.kind == if (card) DocumentKind.NUBANK_CARD else DocumentKind.NUBANK_ACCOUNT }
         .filter { YearMonth.from(if (card) it.row.statement ?: it.row.date else it.row.date) == month }
         .sortedWith(compareByDescending<ReviewMovement> { it.row.date }.thenByDescending { it.id })
-    var limit by remember(month, card) { mutableIntStateOf(40) }
-    PillTabs(listOf("Conta", "Cartão"), if (card) 1 else 0) { card = it == 1 }
+    var limit by remember(month, mode) { mutableIntStateOf(40) }
+    PillTabs(listOf("Conta", "Cartão", "Pessoas"), mode) { mode = it }
+    if (mode == 2) { PeopleScreen(state, model); return }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = { month = month.minusMonths(1) }) { Text("Anterior") }
         Text(monthLabel(month))

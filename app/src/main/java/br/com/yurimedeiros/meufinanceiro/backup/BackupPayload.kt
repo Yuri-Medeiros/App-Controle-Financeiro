@@ -116,7 +116,7 @@ internal object BackupPayload {
                 require(source.kind == DocumentKind.NUBANK_ACCOUNT && !PaymentMatching.isPayment(source) && abs(source.cents) == transfer.bankCents && source.date == transfer.date)
                 require(if (transfer.kind == br.com.yurimedeiros.meufinanceiro.assets.AssetTransferKind.CONTRIBUTION) source.cents < 0 else source.cents > 0)
             }
-            is LedgerAction.ForecastMatch -> { val source = sourceRows.getValue(a.movementId); require(source.kind == DocumentKind.NUBANK_ACCOUNT && source.cents < 0 && !PaymentMatching.isPayment(source)) }
+            is LedgerAction.ForecastMatch -> { val source = sourceRows.getValue(a.movementId); val expense = snapshot.planning.expenses.single { it.id == a.expenseId }; require(source.kind == DocumentKind.NUBANK_ACCOUNT && (if (expense.income) source.cents > 0 else source.cents < 0) && !PaymentMatching.isPayment(source)) }
             is LedgerAction.Payment -> {
                 val source = sourceRows.getValue(a.movementId)
                 require(source.kind == DocumentKind.NUBANK_ACCOUNT && !PaymentMatching.isPayment(source) && a.date == source.date)

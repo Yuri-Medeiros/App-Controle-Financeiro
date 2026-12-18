@@ -8,7 +8,7 @@ import java.time.YearMonth
 
 internal enum class ExpenseFrequency { ONCE, WEEKLY, MONTHLY, YEARLY }
 internal data class PlannedExpense(val id: String, val title: String, val cents: Long, val firstDue: LocalDate,
-    val frequency: ExpenseFrequency, val category: String, val active: Boolean = true, val confirmedDates: Map<String, LocalDate> = emptyMap(), val endDate: LocalDate? = null)
+    val frequency: ExpenseFrequency, val category: String, val active: Boolean = true, val confirmedDates: Map<String, LocalDate> = emptyMap(), val endDate: LocalDate? = null, val income: Boolean = false, val cancelledDates: Set<String> = emptySet())
 internal data class ReserveChange(val id: String, val title: String, val cents: Long, val location: ReserveLocation,
     val date: LocalDate, val cycle: String? = null)
 internal data class PlanningState(
@@ -16,6 +16,7 @@ internal data class PlanningState(
     val budgets: Map<String, Long> = emptyMap(), val salaryDates: Map<String, LocalDate> = emptyMap(),
     val fixedReserve: Long = 0, val reserveStart: String? = null,
     val reserves: List<ReserveChange> = emptyList(), val expenses: List<PlannedExpense> = emptyList(), val invoiceDates: Map<String, LocalDate> = emptyMap(),
+    val safetyReserve: Long = 0, val lastImportAt: Long = 0,
 )
 internal data class ExpenseOccurrence(val expense: PlannedExpense, val nominal: LocalDate, val due: LocalDate?)
 internal data class PlanningView(val available: Long?, val nextSalary: LocalDate?, val balance: Long?, val reserved: Long,
@@ -26,6 +27,7 @@ internal object PlanningRules {
     fun categoryCovers(parent: String, child: String) = child == parent || child.startsWith("$parent / ")
     fun validate(p: PlanningState, previous: PlanningState) {
         require((p.balanceCents == null) == (p.balanceDate == null))
+        require(p.safetyReserve >= 0 && p.lastImportAt >= 0)
         require(p.salaryCents >= 0 && p.fixedReserve >= 0 && p.budgets.all { it.key.isNotBlank() && it.value >= 0 })
         val categories = p.budgets.keys.toList()
         require(categories.indices.all { i -> categories.indices.all { j -> i == j || !categoryCovers(categories[i], categories[j]) } }) { "Use limite na categoria ou nas subcategorias, sem sobrepor os dois." }
@@ -46,9 +48,14 @@ internal object PlanningRules {
         }
         require(p.expenses.map { it.id }.distinct().size == p.expenses.size)
         require(p.expenses.all { it.id.isNotBlank() && it.title.isNotBlank() && it.category.isNotBlank() && it.cents > 0 })
+        p.expenses.forEach { e ->
+            require(e.endDate == null || e.endDate >= e.firstDue)
+            e.cancelledDates.forEach { LocalDate.parse(it) }
+            require(e.cancelledDates.all { key -> occurrences(e.copy(active = true, endDate = null), LocalDate.parse(key)).any { it.nominal.toString() == key } })
+        }
         previous.expenses.forEach { old ->
             val new = p.expenses.single { it.id == old.id }
-            require(new.copy(active = old.active, confirmedDates = old.confirmedDates, endDate = old.endDate) == old) { "Cadastre uma nova previsão para alterar frequência ou valores; preserve o histórico anterior." }
+            require(new.copy(active = old.active, confirmedDates = old.confirmedDates, endDate = old.endDate, cancelledDates = old.cancelledDates) == old) { "Cadastre uma nova previsão para alterar frequência ou valores; preserve o histórico anterior." }
         }
     }
     fun occurrences(expense: PlannedExpense, until: LocalDate): List<ExpenseOccurrence> {

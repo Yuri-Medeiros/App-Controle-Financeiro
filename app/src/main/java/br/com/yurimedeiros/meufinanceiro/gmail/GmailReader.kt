@@ -16,7 +16,7 @@ internal class GmailReader(private val token: String, private val shouldContinue
         var page = ""
         var skipped = 0
         do {
-            val query = "has:attachment {from:todomundo@nubank.com.br from:noreply@flashapp.com.br}"
+            val query = "has:attachment from:todomundo@nubank.com.br"
             val list = get("messages?maxResults=100&q=${encode(query)}&pageToken=${encode(page)}")
             val messages = list.optJSONArray("messages")
             for (i in 0 until (messages?.length() ?: 0)) {
@@ -29,7 +29,6 @@ internal class GmailReader(private val token: String, private val shouldContinue
                 val from = header("From").trim().let { Regex("<([^<>]+)>").find(it)?.groupValues?.get(1) ?: it }.lowercase()
                 val subject = header("Subject").trim()
                 val kind = when {
-                    from == "noreply@flashapp.com.br" && subject == "Seu extrato Flash chegou!" -> DocumentKind.FLASH
                     from == "todomundo@nubank.com.br" && subject == "Extrato da sua conta do Nubank" -> DocumentKind.NUBANK_ACCOUNT
                     from == "todomundo@nubank.com.br" && subject == "Extrato da fatura do Cartão Nubank" -> DocumentKind.NUBANK_CARD
                     else -> null

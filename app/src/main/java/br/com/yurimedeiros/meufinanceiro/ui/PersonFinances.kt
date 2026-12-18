@@ -56,7 +56,7 @@ internal fun PersonFinances(personId: Long, state: FinanceUiState, model: Financ
                 Text(d.title)
                 Text("${d.due} · ${if (d.direction == DebtDirection.RECEIVE) "A receber" else "A pagar"} ${ledgerMoney(d.remaining)}")
                 if (d.paidCents > 0 || d.creditedCents > 0) Text("Pagamentos ${ledgerMoney(d.paidCents)} · estornos ${ledgerMoney(d.creditedCents)}", style = MaterialTheme.typography.bodySmall)
-                if (d.purchaseId == null && d.remaining > 0) TextButton(onClick = { postpone = d; newDue = d.due.toString(); reason = "" }) { Text("Alterar vencimento") }
+                if (d.remaining > 0) TextButton(onClick = { postpone = d; newDue = d.due.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu")); reason = "" }) { Text("Alterar vencimento") }
             }
             if (shown.size > limit) TextButton(onClick = { limit += 30 }) { Text("Ver mais") }
             if (tab == 1) {
@@ -67,16 +67,16 @@ internal fun PersonFinances(personId: Long, state: FinanceUiState, model: Financ
                     else -> Unit
                 } }
             }
-            LedgerChoice("Compartilhar", if (reference.isBlank()) "Resumo" else reference, listOf("Resumo atual e vencido" to { reference = "" }) + dates.map { date -> date.toString() to { reference = date.toString() } })
+            LedgerChoice("Compartilhar", if (reference.isBlank()) "Resumo" else LocalDate.parse(reference).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu")), listOf("Resumo atual e vencido" to { reference = "" }) + dates.map { date -> date.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu")) to { reference = date.toString() } })
             OutlinedButton(onClick = { sharing = true }) { Text("Prévia do demonstrativo") }
         }
     }
     postpone?.let { d -> LedgerDialog("Alterar vencimento", state, { postpone = null }, confirm = {
-        try { model.saveLedger(LedgerAction.Postpone(d.id, LocalDate.parse(newDue), reason.trim())) { postpone = null } }
+        try { model.saveLedger(LedgerAction.Postpone(d.id, parseDate(newDue), reason.trim())) { postpone = null } }
         catch (_: Exception) { error = "Informe uma data válida e o motivo." }
     }) {
-        Text("${d.title} · atual ${d.due}")
-        LedgerField("Nova data AAAA-MM-DD", newDue) { newDue = it }
+        Text("${d.title} · atual ${d.due.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu"))}")
+        DateField("Nova data", newDue) { newDue = it }
         LedgerField("Motivo", reason) { reason = it }
         Text("A alteração será adicionada ao histórico; pagamentos não serão apagados.", style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

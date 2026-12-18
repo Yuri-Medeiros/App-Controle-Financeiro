@@ -90,10 +90,8 @@ private val RefreshIcon = symbol("Atualizar", "M20,7V2L18,4A9,9 0,1 0,21,14H19A7
 private val SettingsIcon = symbol("Configurações", "M3,6H14V4H18V6H21V8H18V10H14V8H3ZM3,16H6V14H10V16H21V18H10V20H6V18H3Z")
 private val Sections = listOf(
     Section("Resumo", "Resumo", "Seu dinheiro, com clareza.", HomeIcon),
-    Section("Movimentações", "Movimentações", "Contas, faturas e parcelas em um só lugar.", ListIcon),
-    Section("Pessoas", "Pessoas", "Mais clareza nas contas compartilhadas.", PeopleIcon),
+    Section("Extrato", "Extrato", "Contas, faturas e parcelas em um só lugar.", ListIcon),
     Section("Planejamento", "Planejamento", "Espaço para seus planos e prioridades.", PlanIcon),
-    Section("Patrimônio", "Patrimônio", "Acompanhe o caminho até seus objetivos.", WealthIcon),
 )
 
 @Composable
@@ -273,8 +271,9 @@ internal fun FinanceApp(
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(section.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                             if (page == 1) {
-                                                IconButton(onClick = onRefresh, enabled = !state.syncing && state.statements.isEmpty()) {
-                                                    Icon(RefreshIcon, contentDescription = "Atualizar pelo Gmail")
+                                                TextButton(onClick = onRefresh, enabled = !state.syncing && state.statements.isEmpty()) {
+                                                    Icon(RefreshIcon, contentDescription = null)
+                                                    Text("Atualizar")
                                                 }
                                             } else if (page == 0) {
                                                 IconButton(onClick = { settings = true }) {
@@ -283,14 +282,9 @@ internal fun FinanceApp(
                                             }
                                         }
                                         when (page) {
-                                            0 -> OverviewScreen(state, onMovements = { navigateTo(1) })
-                                            1 -> MovementsScreen(
-                                                state, model, selectedMovementIds,
-                                                onSelectionChange = { selectedMovementIds = it },
-                                            )
-                                            2 -> PeopleScreen(state, model)
-                                            3 -> PlanningScreen(state, model)
-                                            4 -> AssetsScreen(state, model)
+                                            0 -> MonthlyOverviewScreen(state, onMovements = { navigateTo(1) }, onPlanning = { navigateTo(2) })
+                                            1 -> MonthlyMovementsScreen(state, model)
+                                            2 -> MonthlyPlanningScreen(state, model)
                                         }
                                     }
                                     Spacer(Modifier.height(8.dp))

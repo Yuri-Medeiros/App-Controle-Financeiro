@@ -39,6 +39,6 @@ internal object ImportComparison {
     private fun exactKey(row: ImportedRow): List<Any?> = when (row.kind) {
         DocumentKind.NUBANK_ACCOUNT -> listOf(row.kind, row.sourceId, row.date, row.description, row.cents)
         DocumentKind.FLASH -> listOf(row.kind, row.date, row.time, row.description, row.cents, row.paymentMethod, row.balanceCents)
-        DocumentKind.NUBANK_CARD -> listOf(row.kind, row.statement, row.date, row.description, row.cents)
+        DocumentKind.NUBANK_CARD -> listOf(row.kind, row.statement?.let(java.time.YearMonth::from), row.date, row.description, row.cents)
     }
 }

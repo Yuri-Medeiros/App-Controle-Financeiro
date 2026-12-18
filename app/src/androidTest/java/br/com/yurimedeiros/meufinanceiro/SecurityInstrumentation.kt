@@ -13,6 +13,7 @@ import br.com.yurimedeiros.meufinanceiro.importing.DocumentKind
 import br.com.yurimedeiros.meufinanceiro.importing.MovementRepository
 import br.com.yurimedeiros.meufinanceiro.backup.*
 import br.com.yurimedeiros.meufinanceiro.ledger.*
+import br.com.yurimedeiros.meufinanceiro.planning.*
 import java.time.LocalDate
 import br.com.yurimedeiros.meufinanceiro.people.PeopleRepository
 
@@ -98,6 +99,17 @@ class SecurityInstrumentation : Instrumentation() {
             first.database.openHelper.writableDatabase.query("PRAGMA cipher_version").use {
                 check(it.moveToFirst() && it.getString(0).isNotBlank())
             }
+            // New planning fields preserve old events and round-trip through encrypted backup.
+            val income = PlannedExpense("salary", "Salário", 500000, due, ExpenseFrequency.MONTHLY, "Sem categoria", income = true,
+                cancelledDates = setOf(due.plusMonths(1).toString()), confirmedDates = mapOf(due.toString() to due.plusDays(1)))
+            val settings = PlanningState(balanceCents = 100000, balanceDate = due.minusDays(1), safetyReserve = 20000, lastImportAt = 1234, expenses = listOf(income))
+            val encoded = PlanningCodec.encode(settings)
+            check(PlanningCodec.decode(encoded) == settings)
+            val legacy = PlanningCodec.encode(PlanningState()).apply { remove("safetyReserve"); remove("lastImportAt") }
+            check(PlanningCodec.decode(legacy).safetyReserve == 0L)
+            ledger.append(LedgerAction.Planning(settings))
+            ledger.append(LedgerAction.Postpone("test-plan:2:$personId", due.plusMonths(1).plusDays(2), "Prazo combinado"))
+            check(ledger.snapshot().purchases.single().parts[1].due == due.plusMonths(1))
             val recoveryData = BackupPayload.export(first.database)
             check(BackupPayload.preview(recoveryData).movements == 5)
             first.close()
@@ -116,7 +128,8 @@ class SecurityInstrumentation : Instrumentation() {
                 val saved = MovementRepository(it.database).all()
                 check(saved.size == 5 && saved.any { row -> row.category == "Alimentação" && row.status == "CONFIRMED" })
                 val ledgerSaved = LedgerRepository(it.database).snapshot()
-                check(ledgerSaved.actions.size == 3)
+                check(ledgerSaved.actions.size == 5)
+                check(ledgerSaved.planning == settings)
                 check(ledgerSaved.debts.single { debt -> debt.direction == DebtDirection.PAY }.remaining == 4000L)
             }
             val freshName = "$name-fresh"
@@ -127,6 +140,7 @@ class SecurityInstrumentation : Instrumentation() {
                     BackupPayload.restore(it.database, recoveryData)
                     check(MovementRepository(it.database).all().size == 5)
                     check(PeopleRepository(it.database).all().size == 12)
+                    check(LedgerRepository(it.database).snapshot().planning == settings)
                     check(LedgerRepository(it.database).snapshot().debts.single { d -> d.direction == DebtDirection.PAY }.remaining == 4000L)
                     val invalidBackup = org.json.JSONObject(recoveryData.toString(Charsets.UTF_8)).put("version", 999).toString().toByteArray()
                     check(runCatching { BackupPayload.restore(it.database, invalidBackup) }.isFailure)
